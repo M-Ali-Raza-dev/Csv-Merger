@@ -1,0 +1,39 @@
+{
+  "name": "csv-merger",
+  "version": "1.0.0",
+  "description": "A powerful, zero-dependency CSV file merger that automatically detects and normalizes columns across multiple CSV files",
+  "main": "merger.js",
+  "bin": {
+    "csv-merger": "./merger.js"
+  },
+  "scripts": {
+    "start": "node merger.js",
+    "merge": "node merger.js"
+  },
+  "keywords": [
+    "csv",
+    "merger",
+    "merge",
+    "combine",
+    "consolidate",
+    "csv-parser",
+    "csv-writer",
+    "data-processing",
+    "data-merge",
+    "column-normalization",
+    "rfc4180"
+  ],
+  "author": "",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/M-Ali-Raza-dev/Csv-Merger.git"
+  },
+  "bugs": {
+    "url": "https://github.com/M-Ali-Raza-dev/Csv-Merger/issues"
+  },
+  "homepage": "https://github.com/M-Ali-Raza-dev/Csv-Merger#readme"
+}
