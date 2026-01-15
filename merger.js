@@ -42,7 +42,9 @@ const C = {
 
 const color = (s, c) => `${c}${s}${C.reset}`;
 const hr = () =>
-  console.log(color("────────────────────────────────────────────────────────────────────────", C.gray));
+  console.log(
+    color("────────────────────────────────────────────────────────────────────────", C.gray)
+  );
 
 function banner(title) {
   console.log(color("┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓", C.cyan));
@@ -56,11 +58,21 @@ const fail = (m) => console.log(color("✗ ", C.red) + color(m, C.red));
 
 /* ===================== LOGGING (JSONL) ===================== */
 let LOG_PATH = null;
+
+function safeStringify(obj) {
+  try {
+    return JSON.stringify(obj);
+  } catch {
+    // fallback for circular or weird values
+    return JSON.stringify({ note: "unstringifiable_payload" });
+  }
+}
+
 function logEvent(type, data = {}) {
   if (!LOG_PATH) return;
   const payload = { ts: new Date().toISOString(), type, ...data };
   try {
-    fs.appendFileSync(LOG_PATH, JSON.stringify(payload) + "\n");
+    fs.appendFileSync(LOG_PATH, safeStringify(payload) + "\n");
   } catch {
     // ignore
   }
@@ -163,8 +175,20 @@ function writeCsv(outPath, headers, rowObjects) {
 }
 
 /* ===================== HEADER NORMALIZATION ===================== */
+
+/**
+ * Make headers comparable across formats:
+ * - handles camelCase -> spaces
+ * - underscores/dashes -> spaces
+ * - strips junk
+ */
 function normalizeHeader(h) {
-  return String(h ?? "")
+  const s = String(h ?? "").trim();
+
+  // camelCase / PascalCase to spaced
+  const camelSpaced = s.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+
+  return camelSpaced
     .trim()
     .toLowerCase()
     .replace(/[\s_-]+/g, " ")
@@ -174,48 +198,211 @@ function normalizeHeader(h) {
 }
 
 /**
- * Optional alias map:
- * (keeps merged output cleaner when different files use different spellings)
- * You can remove/add synonyms anytime.
+ * Build alias map with many variations automatically.
+ * We store keys as normalizeHeader(variation) -> Canonical Name
  */
-const ALIASES = new Map([
-  ["email", "Email"],
-  ["email address", "Email"],
-  ["work email", "Email"],
+function buildAliasMap(def) {
+  const m = new Map();
 
-  ["first name", "First Name"],
-  ["firstname", "First Name"],
-  ["last name", "Last Name"],
-  ["lastname", "Last Name"],
-  ["full name", "Full Name"],
-  ["name", "Full Name"],
+  const add = (variation, canonical) => {
+    const key = normalizeHeader(variation);
+    if (!key) return;
+    if (!m.has(key)) m.set(key, canonical);
+  };
 
-  ["company", "Company"],
-  ["company name", "Company"],
-  ["organization", "Company"],
+  const addMany = (canonical, variations) => {
+    for (const v of variations) add(v, canonical);
 
-  ["domain", "Domain"],
-  ["company domain", "Domain"],
-  ["website", "Website"],
-  ["website url", "Website"],
-  ["company website", "Website"],
-  ["company url", "Website"],
+    // also add “format variants” automatically:
+    for (const v of variations) {
+      const raw = String(v);
 
-  ["linkedin", "LinkedIn URL"],
-  ["linkedin url", "LinkedIn URL"],
-  ["person linkedin url", "LinkedIn URL"],
-  ["profile url", "LinkedIn URL"],
+      // snake_case, kebab-case, and no-sep variants
+      const spaced = raw.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+      const parts = spaced
+        .replace(/[^a-zA-Z0-9]+/g, " ")
+        .trim()
+        .split(/\s+/g)
+        .filter(Boolean);
 
-  ["phone", "Phone"],
-  ["phone number", "Phone"],
+      if (parts.length) {
+        add(parts.join(" "), canonical);
+        add(parts.join("_"), canonical);
+        add(parts.join("-"), canonical);
+        add(parts.join(""), canonical);
+        add(parts.map((p) => p.toLowerCase()).join("_"), canonical);
+        add(parts.map((p) => p.toLowerCase()).join(" "), canonical);
+      }
+    }
+  };
 
-  ["job title", "Job Title"],
-  ["title", "Job Title"],
-]);
+  for (const [canonical, variations] of Object.entries(def)) {
+    addMany(canonical, variations);
+    // also add canonical itself as a variation
+    addMany(canonical, [canonical]);
+  }
+
+  return m;
+}
+
+/**
+ * 🔥 BIG ALIAS DEFINITIONS
+ * Add more whenever you want (just put variations in the array)
+ */
+const ALIAS_DEFS = {
+  // ===== Person identity =====
+  "Full Name": [
+    "full name",
+    "name",
+    "person name",
+    "person_name",
+    "person_name_unanalyzed_downcase",
+    "person_name_unanalyzed",
+    "person_name_unanalyzed_downcase",
+    "person_name_unanalyzed_downcase",
+    "person_name_unanalyzed_downcase",
+    "person_name_unanalyzed_downcase",
+    "PersonName",
+    "personName",
+  ],
+  "First Name": [
+    "first name",
+    "firstname",
+    "FirstName",
+    "person_first_name_unanalyzed",
+    "person_first_name",
+    "person_first_name_unanalyzed_downcase",
+    "first",
+    "given name",
+    "given_name",
+  ],
+  "Last Name": [
+    "last name",
+    "lastname",
+    "LastName",
+    "person_last_name_unanalyzed",
+    "person_last_name",
+    "surname",
+    "family name",
+    "family_name",
+  ],
+
+  // ===== Contact =====
+  Email: [
+    "email",
+    "email address",
+    "work email",
+    "work_email",
+    "person_email",
+    "person_email_analyzed",
+    "person_email_status_cd",
+    "person_extrapolated_email_confidence",
+    "email_status",
+    "emailstatus",
+  ],
+  Phone: [
+    "phone",
+    "phone number",
+    "phone_number",
+    "person_phone",
+    "person_sanitized_phone",
+    "sanitized_phone",
+    "mobile",
+    "telephone",
+  ],
+  "LinkedIn URL": [
+    "linkedin",
+    "linkedin url",
+    "person linkedin url",
+    "profile url",
+    "person_linkedin_url",
+    "PersonLinkedIn",
+    "personLinkedIn",
+    "linkedin_profile",
+    "linkedinprofile",
+  ],
+
+  // ===== Role / Work =====
+  "Job Title": [
+    "job title",
+    "title",
+    "JobTitle",
+    "person_title",
+    "person_title_normalized",
+    "primary_title_normalized_for_faceting",
+    "role",
+    "position",
+  ],
+  "Seniority": ["seniority", "person_seniority"],
+  "Department / Function": [
+    "function",
+    "functions",
+    "department",
+    "person_functions",
+    "person_detailed_function",
+  ],
+
+  // ===== Location =====
+  Location: [
+    "location",
+    "person_location_city",
+    "person_location_city_with_state_or_country",
+    "person_location_state",
+    "person_location_state_with_country",
+    "person_location_country",
+    "person_location_postal_code",
+    "person_location_geojson",
+    "city",
+    "state",
+    "country",
+  ],
+  "Company Location": ["CompanyLocation", "company location", "organization location", "hq", "headquarters"],
+
+  // ===== Company =====
+  Company: [
+    "company",
+    "company name",
+    "CompanyName",
+    "organization",
+    "sanitized_organization_name_unanalyzed",
+    "account_name",
+    "org",
+  ],
+  Domain: ["domain", "company domain", "website domain", "companydomain"],
+  Website: ["website", "website url", "company website", "company url", "CompanyWebsite"],
+  "Company LinkedIn": ["CompanyLinkedIn", "company linkedin", "company_linkedin", "organization linkedin"],
+  "Company Facebook": ["CompanyFacebook", "company facebook", "company_facebook", "facebook"],
+
+  // ===== Company attributes =====
+  Industry: ["industry", "Industry"],
+  "Company Employees": ["employees", "employee count", "company employees", "Employees", "headcount"],
+  Keywords: ["keywords", "tags", "keyword", "Keywords"],
+
+  // ===== Apollo IDs / URLs =====
+  "Apollo Person ID": ["ApolloPersonId", "apollo person id", "person id", "apollo_person_id"],
+  "Apollo Person URL": ["ApolloPersonUrl", "apollo person url", "person url", "apollo_person_url"],
+  "Apollo Account ID": ["ApolloAccountId", "apollo account id", "account id", "apollo_account_id"],
+  "Apollo Account URL": ["ApolloAccountUrl", "apollo account url", "account url", "apollo_account_url"],
+
+  // ===== Misc / system fields (kept, but cleaned) =====
+  "Job Start Date": ["job_start_date", "job start date", "start date"],
+  "Random": ["random"],
+  "Index": ["_index", "index"],
+  "Type": ["_type", "type"],
+  "ID": ["_id", "id"],
+  "Score": ["_score", "score"],
+};
+
+const ALIASES = buildAliasMap(ALIAS_DEFS);
 
 function canonicalHeader(originalHeader) {
-  const n = normalizeHeader(originalHeader);
-  return ALIASES.get(n) || String(originalHeader ?? "").trim() || "Unnamed Column";
+  const raw = String(originalHeader ?? "").trim();
+  if (!raw) return "Unnamed Column";
+
+  const key = normalizeHeader(raw);
+  if (!key) return "Unnamed Column";
+
+  return ALIASES.get(key) || raw || "Unnamed Column";
 }
 
 /* ===================== FILE HELPERS ===================== */
