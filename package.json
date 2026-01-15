@@ -1,7 +1,7 @@
 {
   "name": "csv-merger",
-  "version": "1.0.0",
-  "description": "A powerful, zero-dependency CSV file merger that automatically detects and normalizes columns across multiple CSV files",
+  "version": "1.1.0",
+  "description": "A powerful, zero-dependency CSV file merger that automatically detects and normalizes columns across multiple CSV files with extensive Apollo/CRM support",
   "main": "merger.js",
   "bin": {
     "csv-merger": "./merger.js"
@@ -21,7 +21,15 @@
     "data-processing",
     "data-merge",
     "column-normalization",
-    "rfc4180"
+    "rfc4180",
+    "apollo",
+    "crm",
+    "linkedin",
+    "salesforce",
+    "hubspot",
+    "lead-management",
+    "contact-merger",
+    "apollo-io"
   ],
   "author": "",
   "license": "MIT",

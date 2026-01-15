@@ -1,16 +1,18 @@
-# CSV Merger
+# CSV Merger (Auto-Detect Columns) — NO DEDUPE, NO DEPENDENCIES
 
-A powerful, zero-dependency CSV file merger that automatically detects and normalizes columns across multiple CSV files with different structures.
+A powerful, zero-dependency CSV file merger that automatically detects and normalizes columns across multiple CSV files with different structures. Designed for Apollo, LinkedIn, and various CRM exports.
 
 ## ✨ Features
 
 - **🔍 Auto-Detection**: Automatically finds all CSV files in a folder
-- **🧩 Smart Column Mapping**: Intelligently normalizes column headers (e.g., "email", "Email Address", "work email" → "Email")
+- **🧩 Smart Column Mapping**: Intelligently normalizes column headers with extensive alias support (e.g., "email", "Email Address", "work email", "person_email" → "Email")
 - **📊 Union Headers**: Creates a superset of all columns across all input files
 - **🎯 No Dependencies**: Pure Node.js - no external packages required
 - **📝 Detailed Logging**: JSONL-formatted log file for debugging and auditing
-- **🎨 Beautiful Console Output**: Clean, colorful CLI interface
-- **⚡ RFC4180 Compliant**: Proper CSV parsing with quoted fields and escape handling
+- **🎨 Beautiful Console Output**: Clean, colorful CLI interface with progress tracking
+- **⚡ RFC4180 Compliant**: Proper CSV parsing with quoted fields, escaped quotes, and newlines in fields
+- **♻️ No Deduplication**: Appends ALL rows from all files - keeps your data intact
+- **🔤 Flexible Header Normalization**: Automatically handles camelCase, snake_case, kebab-case, and spaced variations
 
 ## 🚀 Quick Start
 
@@ -84,15 +86,25 @@ csv-merger/
 
 ### Column Normalization
 
-The merger intelligently handles different column naming conventions:
+The merger intelligently handles different column naming conventions with extensive Apollo/CRM support:
 
 | Input Variations | Normalized To |
 |-----------------|---------------|
-| `email`, `Email Address`, `work email` | `Email` |
-| `first name`, `firstname`, `First Name` | `First Name` |
-| `company`, `Company Name`, `organization` | `Company` |
-| `linkedin`, `LinkedIn URL`, `person linkedin url` | `LinkedIn URL` |
-| `phone`, `Phone Number` | `Phone` |
+| `email`, `Email Address`, `work email`, `work_email`, `person_email` | `Email` |
+| `first name`, `firstname`, `First Name`, `person_first_name`, `given name` | `First Name` |
+| `last name`, `lastname`, `Last Name`, `person_last_name`, `surname`, `family name` | `Last Name` |
+| `company`, `Company Name`, `organization`, `sanitized_organization_name_unanalyzed` | `Company` |
+| `linkedin`, `LinkedIn URL`, `person linkedin url`, `person_linkedin_url` | `LinkedIn URL` |
+| `phone`, `Phone Number`, `person_phone`, `person_sanitized_phone` | `Phone` |
+| `title`, `Job Title`, `person_title`, `person_title_normalized` | `Job Title` |
+| `domain`, `company domain`, `website domain`, `companydomain` | `Domain` |
+| `website`, `website url`, `company website`, `CompanyWebsite` | `Website` |
+
+**Advanced Normalization Features:**
+- **CamelCase Detection**: `PersonName` → `Person Name`
+- **Underscore/Dash Handling**: `person_email`, `person-email` → both map to `Email`
+- **Multiple Format Variants**: Automatically generates variations (snake_case, kebab-case, spaced, concatenated)
+- **Duplicate Column Handling**: `Email`, `Email (2)`, `Email (3)` for files with duplicate headers
 
 ### Example
 
@@ -135,28 +147,68 @@ const DEFAULT_OUT_FILE = "merged.csv";
 const DEFAULT_LOG_FILE = "merger-log.jsonl";
 ```
 
-### Column Aliases
+### Extensive Column Aliases
 
-Customize column normalization in the `ALIASES` Map:
+The merger includes a comprehensive alias system with 100+ variations for common CRM fields. Key alias categories:
+
+**Person Identity:**
+- Full Name, First Name, Last Name (with Apollo variations like `person_name_unanalyzed_downcase`)
+
+**Contact Information:**
+- Email (supports `person_email_analyzed`, `email_status`, etc.)
+- Phone (handles `person_sanitized_phone`, `mobile`, `telephone`)
+- LinkedIn URL (includes `person_linkedin_url`, `PersonLinkedIn`, etc.)
+
+**Professional Details:**
+- Job Title (maps `person_title_normalized`, `primary_title_normalized_for_faceting`)
+- Seniority, Department/Function
+
+**Location:**
+- Location (includes `person_location_city_with_state_or_country`, geojson variations)
+- Company Location
+
+**Company Information:**
+- Company (handles `sanitized_organization_name_unanalyzed`)
+- Domain, Website, Company LinkedIn, Company Facebook
+- Industry, Company Employees, Keywords
+
+**Apollo-Specific Fields:**
+- Apollo Person ID/URL
+- Apollo Account ID/URL
+- Job Start Date
+
+To add custom aliases, edit the `ALIAS_DEFS` object in `merger.js`:
 
 ```javascript
-const ALIASES = new Map([
-  ["email", "Email"],
-  ["email address", "Email"],
-  // Add your own mappings...
-]);
+const ALIAS_DEFS = {
+  "Your Canonical Name": [
+    "variation1",
+    "variation2",
+    "snake_case_variation",
+    // The system auto-generates camelCase, snake_case, kebab-case variants
+  ],
+  // Add more...
+};
 ```
 
 ## 📝 Log File
 
-The merger creates a JSONL (JSON Lines) log file with detailed information:
+The merger creates a JSONL (JSON Lines) log file with detailed information about each run:
 
 ```json
 {"ts":"2026-01-15T10:30:00.000Z","type":"run_start","inputDir":"./input","outFile":"merged.csv"}
-{"ts":"2026-01-15T10:30:00.100Z","type":"file_parsed","file":"contacts_2024.csv","rows":5,"headers":["Email","First Name","Last Name","Company","Job Title","Phone"]}
+{"ts":"2026-01-15T10:30:00.100Z","type":"file_parsed","file":"contacts_2024.csv","rows":5,"headers":["Email","First Name","Last Name","Company","Job Title","Phone"],"canonicalHeaders":["Email","First Name","Last Name","Company","Job Title","Phone"]}
 {"ts":"2026-01-15T10:30:00.150Z","type":"file_appended","file":"contacts_2024.csv","appended":5}
-{"ts":"2026-01-15T10:30:00.300Z","type":"run_done","files":3,"totalRowsIn":13,"emptyRowsSkipped":0,"outputRows":13}
+{"ts":"2026-01-15T10:30:00.300Z","type":"run_done","files":3,"totalRowsIn":13,"emptyRowsSkipped":0,"outputRows":13,"outPath":"./input/merged.csv"}
 ```
+
+**Log Event Types:**
+- `run_start` - Merger initiated with configuration
+- `file_parsed` - CSV file read and parsed with header mapping details
+- `file_appended` - Rows successfully appended from a file
+- `run_done` - Merge completed with final statistics
+- `run_error` - Error occurred with stack trace
+- `no_files` - No CSV files found in input directory
 
 ## 🤝 Contributing
 
@@ -175,29 +227,19 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ## 🙏 Acknowledgments
 
 - Built with pure Node.js (no external dependencies!)
-- RFC4180 CSV parsing implementation
-- Designed for handling diverse CSV structures from various sources
+- RFC4180 CSV parsing implementation with proper quote and newline handling
+- Designed for handling diverse CSV structures from Apollo, LinkedIn, Salesforce, HubSpot, and other CRM exports
+- Extensive alias system with 100+ field variations for maximum compatibility
 
-## ⚠️ Important Notes
+## 💡 Use Cases
 
-- **No Deduplication**: This tool appends ALL rows from all files. If you need deduplication, you'll need to implement it separately.
-- **Empty Rows**: Completely empty rows are automatically skipped.
-- **Encoding**: UTF-8 with BOM detection support.
-- **Memory**: All data is loaded into memory - be mindful with very large files.
-
-## 🐛 Troubleshooting
-
-### No CSV files found
-- Ensure your CSV files have the `.csv` extension
-- Check that the input folder path is correct
-
-### Unexpected column mapping
-- Review the `ALIASES` Map in the code
-- Check the log file to see how headers were normalized
-
-### Memory issues with large files
-- Process files in batches
-- Consider streaming approaches for very large datasets
+Perfect for:
+- **Merging Apollo.io exports** with different column formats
+- **Combining CRM data** from multiple sources (Salesforce, HubSpot, Pipedrive, etc.)
+- **Lead list consolidation** from various campaigns
+- **Data migration** projects requiring column normalization
+- **CSV cleanup** and standardization tasks
+- **Multi-source contact databases** with inconsistent headers
 
 ## 📮 Contact
 
@@ -205,4 +247,4 @@ For issues, questions, or suggestions, please open an issue on GitHub.
 
 ---
 
-**Made with ❤️ for CSV wrangling**
+**Made with ❤️ for CSV wrangling and CRM data management**
